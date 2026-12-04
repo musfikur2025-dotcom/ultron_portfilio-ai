@@ -33,7 +33,7 @@ section.page{max-width:900px;margin:0 auto;padding:4rem clamp(1rem,4vw,2rem);scr
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
 .card{padding:1.2rem;background:var(--panel);border:1px solid var(--line);border-radius:6px}
 .card h3{margin:0 0 .4rem;color:var(--eye)}
-.sub{color:var(--mute);margin:.2rem 0 0;max-width:34rem}.about{display:flex;gap:1.5rem;align-items:center;flex-wrap:wrap}.about img{width:150px;height:150px;border-radius:50%;object-fit:cover;border:2px solid var(--eye)}.about p{flex:1;min-width:240px;margin:0}.card ul{margin:.4rem 0 0;padding-left:1.1rem;color:var(--mute)}.card small{color:var(--mute)}.hl{outline:2px solid var(--eye);outline-offset:6px}
+.sub{color:var(--mute);margin:.2rem 0 0;max-width:34rem}.about{display:flex;gap:1.5rem;align-items:center;flex-wrap:wrap}.about img{width:150px;height:150px;border-radius:50%;object-fit:cover;border:2px solid var(--eye)}.about p{flex:1;min-width:240px;margin:0}.card ul{margin:.4rem 0 0;padding-left:1.1rem;color:var(--mute)}.card small{color:var(--mute)}.tools{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;justify-content:center;margin-top:.8rem;color:var(--mute);font-size:.9rem}.tools button{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:.4rem .8rem;cursor:pointer}.tools input[type=checkbox]{width:auto;accent-color:var(--eye)}#thumb img{height:36px;border-radius:4px;vertical-align:middle}.cform{display:grid;gap:.6rem;max-width:520px}.cform textarea{padding:.7rem .9rem;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:6px;font:inherit}.cform button{justify-self:start;padding:.7rem 1.1rem;background:var(--eye);color:#111;border:0;border-radius:6px;font-weight:600;cursor:pointer}html[data-size=small]{font-size:14px}html[data-size=large]{font-size:19px}section.page a{color:var(--eye)}.hl{outline:2px solid var(--eye);outline-offset:6px}
 footer{text-align:center;color:var(--mute);padding:2rem}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
@@ -47,6 +47,10 @@ footer{text-align:center;color:var(--mute);padding:2rem}
   <p class="sub">Portfolio of Musfikur Rahman Sifat · Computer Engineering · Networking</p>
   <div class="status" id="status" role="status">Tap Speak, or type a command.</div>
   <div class="log" id="log" aria-live="polite"></div>
+  <div class="tools"><label><input type="checkbox" id="search"> Web search</label>
+  <button type="button" id="lang" aria-label="Voice language">English</button>
+  <button type="button" id="attach">Attach image</button><input type="file" id="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <span id="thumb"></span></div>
   <form id="form"><input id="text" placeholder='Try "tell me about your networking skills"' aria-label="Message"><button>Send</button></form>
 </header>
 <section class="page" id="about"><h2>About</h2><div class="about"><img src="profile.jpg" alt="Musfikur Rahman Sifat" width="150" height="150">
@@ -65,13 +69,15 @@ footer{text-align:center;color:var(--mute);padding:2rem}
 <div class="card"><h3>Ultron AI</h3><p>This portfolio: a voice assistant with Gemini for conversation, ElevenLabs for speech, and live audio visualization. Deployed on Vercel.</p></div>
 <div class="card"><h3>Networking lab project</h3><p>Add your best lab here: topology, devices and what you configured.</p></div>
 <div class="card"><h3>Website project</h3><p>Add a site you built, with the stack and a live link.</p></div></div></section>
-<section class="page" id="contact"><h2>Contact</h2><p>Ask Ultron to open GitHub, LinkedIn, or email.</p></section>
+<section class="page" id="contact"><h2>Contact</h2><p>Ask Ultron to open GitHub, LinkedIn, or email, or send me a message here. You can also say "send a message" and Ultron will fill this in.</p>
+<form id="contactForm" class="cform"><input id="cName" placeholder="Your name" aria-label="Your name" maxlength="100" required><input id="cEmail" type="email" placeholder="Your email" aria-label="Your email" required><textarea id="cMsg" rows="4" placeholder="Your message" aria-label="Your message" maxlength="2000" required></textarea><button>Send message</button><span id="cStatus" role="status"></span></form>
+<p><a id="resumeLink" href="resume.pdf" download>Download resume</a></p></section>
 <footer>Built with Gemini and ElevenLabs</footer>
 <script>
 const LINKS={github:"https://github.com/your-name",linkedin:"https://linkedin.com/in/your-name",email:"mailto:you@example.com"};
 const $=s=>document.querySelector(s);
 const mic=$("#mic"),statusEl=$("#status"),logEl=$("#log"),canvas=$("#viz"),ctx=canvas.getContext("2d");
-let history=[],listening=false,state="idle",rec=null,busy=false;
+let pendingRead=null,pendingImage=null,lang="en-US",history=[],listening=false,state="idle",rec=null,busy=false;
 
 /* Audio + visualizer */
 const AC=new (window.AudioContext||window.webkitAudioContext)();
@@ -112,13 +118,33 @@ async function speak(text){
   setState("idle");
 }
 
+
+async function sendContact(name,email,message){
+  const st=$("#cStatus");st.textContent="Sending...";
+  try{
+    const r=await fetch("/api/contact",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,email,message})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(d.error||"Failed");
+    st.textContent="Message sent.";$("#contactForm").reset();return true;
+  }catch(e){st.textContent=e.message||"Message could not be sent.";return false;}
+}
+$("#contactForm").onsubmit=e=>{e.preventDefault();sendContact($("#cName").value.trim(),$("#cEmail").value.trim(),$("#cMsg").value.trim());};
 /* Command processing */
 const actions={
   open_section({name}){const el=document.getElementById(name);if(!el)return;el.scrollIntoView({behavior:"smooth"});el.classList.add("hl");setTimeout(()=>el.classList.remove("hl"),2000);},
   set_theme({name}){document.body.dataset.theme=name==="ice"?"ice":"ember";},
   set_timer({seconds}){const s=Math.min(Math.max(+seconds||0,1),3600);setTimeout(()=>{addLog("ai",`Timer finished (${s}s).`);speak("Your timer is finished.");},s*1000);},
   get_time(){addLog("ai","Local time: "+new Date().toLocaleTimeString());},
-  open_link({name}){if(LINKS[name])window.open(LINKS[name],"_blank","noopener");}
+  open_link({name}){if(LINKS[name])window.open(LINKS[name],"_blank","noopener");},
+  async send_message({name,email,message}){
+    actions.open_section({name:"contact"});
+    $("#cName").value=name||"";$("#cEmail").value=email||"";$("#cMsg").value=message||"";
+    if(name&&email&&message){const ok=await sendContact(name.trim(),email.trim(),message.trim());addLog("ai",ok?"Message sent.":"The message could not be sent: "+$("#cStatus").textContent);}
+    else addLog("ai","I filled in what I have. Please complete the form and press Send message.");
+  },
+  read_page({name}){const el=document.getElementById(name);if(!el)return;actions.open_section({name});pendingRead=el.innerText.replace(/\s+/g," ").slice(0,550);},
+  download_resume(){const a=document.createElement("a");a.href="resume.pdf";a.download="";a.click();},
+  set_font_size({size}){document.documentElement.dataset.size=["small","large"].includes(size)?size:"normal";}
 };
 function run(action){if(action&&actions[action.type])actions[action.type](action.args||{});}
 
@@ -128,11 +154,13 @@ async function send(text){
   addLog("user",text);history.push({role:"user",text});
   setState("thinking","Processing...");
   try{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({history})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({history,search:$("#search").checked,image:pendingImage})});
+    pendingImage=null;$("#thumb").textContent="";
     if(!r.ok)throw 0;
     const {speech,action}=await r.json();
     history.push({role:"assistant",text:speech});addLog("ai",speech);run(action);
     await speak(speech);
+    if(pendingRead){const t=pendingRead;pendingRead=null;addLog("ai","Reading the section aloud.");await speak(t);}
   }catch{setState("idle","Connection failed. Check the server and API keys.");}
   busy=false;
   if(listening)startRec();
@@ -142,7 +170,7 @@ async function send(text){
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 function startRec(){
   if(!SR){statusEl.textContent="Voice input needs Chrome, Edge, or Safari. Use the text box.";return;}
-  rec=new SR();rec.lang="en-US";rec.interimResults=true;
+  rec=new SR();rec.lang=lang;rec.interimResults=true;
   rec.onresult=e=>{const r=e.results[e.results.length-1];statusEl.textContent=r[0].transcript;if(r.isFinal){rec.onend=null;rec.stop();send(r[0].transcript.trim());}};
   rec.onend=()=>{if(listening&&!busy)startRec();};
   rec.onerror=e=>{if(e.error==="not-allowed"){listening=false;mic.setAttribute("aria-pressed","false");setState("idle","Microphone access denied.");}};
@@ -153,6 +181,12 @@ mic.onclick=async()=>{
   listening=!listening;mic.setAttribute("aria-pressed",listening);mic.textContent=listening?"Stop":"Speak";
   if(listening)startRec();else{rec&&(rec.onend=null,rec.stop());setState("idle","Tap Speak, or type a command.");}
 };
+$("#lang").onclick=()=>{lang=lang==="en-US"?"bn-BD":"en-US";$("#lang").textContent=lang==="en-US"?"English":"বাংলা";if(listening&&rec){rec.onend=null;rec.stop();startRec();}};
+$("#attach").onclick=()=>$("#file").click();
+$("#file").onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image(),url=URL.createObjectURL(f);
+  img.onload=()=>{const s=Math.min(1,1024/Math.max(img.width,img.height)),cv=document.createElement("canvas");cv.width=img.width*s;cv.height=img.height*s;cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+    const d=cv.toDataURL("image/jpeg",.8);pendingImage={mime:"image/jpeg",data:d.split(",")[1]};$("#thumb").innerHTML='<img alt="Attached image" src="'+d+'">';URL.revokeObjectURL(url);};
+  img.src=url;e.target.value="";};
 $("#form").onsubmit=e=>{e.preventDefault();const v=$("#text").value.trim();$("#text").value="";send(v);};
 </script>
 </body>
