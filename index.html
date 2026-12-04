@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ultron AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16202b;--panel:#1e2a37;--line:#33465a;--text:#dbe4ec;--mute:#8ea1b3;--eye:#e8503a;--glow:rgba(232,80,58,.35)}
+[data-theme=ice]{--eye:#5cc8ff;--glow:rgba(92,200,255,.35)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:400 1rem/1.6 Inter,system-ui,sans-serif}
+h1,h2,h3,.brand{font-family:"Chakra Petch",sans-serif;letter-spacing:.02em}
+nav{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:.9rem clamp(1rem,4vw,3rem);background:rgba(22,32,43,.9);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav a{color:var(--mute);text-decoration:none;margin-left:1.2rem}nav a:hover,nav a:focus-visible{color:var(--text)}
+.brand{font-weight:700;font-size:1.2rem}
+.hero{display:grid;place-items:center;text-align:center;padding:3rem 1rem 2rem;min-height:82vh}
+.orb{position:relative;width:min(80vw,420px);aspect-ratio:1}
+canvas{width:100%;height:100%}
+.orb button{position:absolute;inset:32%;border-radius:50%;border:2px solid var(--eye);background:var(--panel);color:var(--text);font:600 .9rem "Chakra Petch";cursor:pointer;box-shadow:0 0 30px var(--glow);transition:transform .15s}
+.orb button:hover{transform:scale(1.05)}.orb button:focus-visible{outline:3px solid var(--text);outline-offset:4px}
+.orb button[aria-pressed=true]{background:var(--eye);color:#111}
+h1{font-size:clamp(2.2rem,7vw,4.2rem);margin:.5rem 0 0}
+.status{color:var(--mute);min-height:1.6em;margin:.4rem 0}
+.log{width:min(92vw,640px);max-height:200px;overflow:auto;text-align:left;margin:1rem auto 0;display:flex;flex-direction:column;gap:.4rem}
+.log p{margin:0;padding:.5rem .8rem;border-left:3px solid var(--line);background:var(--panel)}
+.log .ai{border-color:var(--eye)}
+form{display:flex;gap:.5rem;width:min(92vw,640px);margin-top:1rem}
+input{flex:1;padding:.7rem .9rem;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:6px;font:inherit}
+form button{padding:.7rem 1.1rem;background:var(--eye);color:#111;border:0;border-radius:6px;font-weight:600;cursor:pointer}
+section.page{max-width:900px;margin:0 auto;padding:4rem clamp(1rem,4vw,2rem);scroll-margin-top:60px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
+.card{padding:1.2rem;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.card h3{margin:0 0 .4rem;color:var(--eye)}
+.hl{outline:2px solid var(--eye);outline-offset:6px}
+footer{text-align:center;color:var(--mute);padding:2rem}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body data-theme="ember">
+<nav><span class="brand">ULTRON AI</span><div><a href="#about">About</a><a href="#projects">Projects</a><a href="#contact">Contact</a></div></nav>
+<header class="hero">
+  <div class="orb"><canvas id="viz" width="840" height="840" aria-hidden="true"></canvas>
+    <button id="mic" aria-pressed="false" aria-label="Start or stop voice conversation">Speak</button></div>
+  <h1>Ultron AI</h1>
+  <div class="status" id="status" role="status">Tap Speak, or type a command.</div>
+  <div class="log" id="log" aria-live="polite"></div>
+  <form id="form"><input id="text" placeholder='Try "show me projects" or "switch to ice theme"' aria-label="Message"><button>Send</button></form>
+</header>
+<section class="page" id="about"><h2>About</h2><p>Replace this with your story: who you are, what you build, and the problems you like to solve.</p></section>
+<section class="page" id="projects"><h2>Projects</h2><div class="grid">
+  <div class="card"><h3>Project one</h3><p>One line on what it does and the stack behind it.</p></div>
+  <div class="card"><h3>Project two</h3><p>One line on what it does and the stack behind it.</p></div>
+  <div class="card"><h3>Project three</h3><p>One line on what it does and the stack behind it.</p></div></div></section>
+<section class="page" id="contact"><h2>Contact</h2><p>Ask Ultron to open GitHub, LinkedIn, or email.</p></section>
+<footer>Built with Gemini and ElevenLabs</footer>
+<script>
+const LINKS={github:"https://github.com/your-name",linkedin:"https://linkedin.com/in/your-name",email:"mailto:you@example.com"};
+const $=s=>document.querySelector(s);
+const mic=$("#mic"),statusEl=$("#status"),logEl=$("#log"),canvas=$("#viz"),ctx=canvas.getContext("2d");
+let history=[],listening=false,state="idle",rec=null,busy=false;
+
+/* Audio + visualizer */
+const AC=new (window.AudioContext||window.webkitAudioContext)();
+const analyser=AC.createAnalyser();analyser.fftSize=256;analyser.connect(AC.destination);
+const bins=new Uint8Array(analyser.frequencyBinCount);
+function draw(t){
+  const w=canvas.width,c=w/2,css=getComputedStyle(document.body);
+  ctx.clearRect(0,0,w,w);analyser.getByteFrequencyData(bins);
+  const N=96,base=w*.27,eye=css.getPropertyValue("--eye").trim();
+  ctx.strokeStyle=eye;ctx.lineWidth=5;ctx.lineCap="round";
+  for(let i=0;i<N;i++){
+    const a=i/N*Math.PI*2;
+    let v=state==="speaking"?bins[Math.floor(i/N*bins.length*.7)]/255
+         :state==="listening"?.15+.1*Math.sin(t/180+i*.5)
+         :state==="thinking"?(.12+.1*Math.sin(t/90+i*.3)):.05+.03*Math.sin(t/700+i);
+    const len=8+v*w*.16;
+    ctx.beginPath();ctx.moveTo(c+Math.cos(a)*base,c+Math.sin(a)*base);
+    ctx.lineTo(c+Math.cos(a)*(base+len),c+Math.sin(a)*(base+len));ctx.stroke();
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+function setState(s,msg){state=s;if(msg)statusEl.textContent=msg;}
+function addLog(who,text){const p=document.createElement("p");p.className=who;p.textContent=text;logEl.append(p);logEl.scrollTop=logEl.scrollHeight;}
+
+/* Speech output: ElevenLabs via server, browser voice as fallback */
+async function speak(text){
+  setState("speaking","Speaking...");
+  try{
+    await AC.resume();
+    const r=await fetch("/api/tts",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});
+    if(!r.ok)throw 0;
+    const buf=await AC.decodeAudioData(await r.arrayBuffer());
+    await new Promise(res=>{const src=AC.createBufferSource();src.buffer=buf;src.connect(analyser);src.onended=res;src.start();});
+  }catch{
+    await new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.onend=res;u.onerror=res;speechSynthesis.speak(u);});
+  }
+  setState("idle");
+}
+
+/* Command processing */
+const actions={
+  open_section({name}){const el=document.getElementById(name);if(!el)return;el.scrollIntoView({behavior:"smooth"});el.classList.add("hl");setTimeout(()=>el.classList.remove("hl"),2000);},
+  set_theme({name}){document.body.dataset.theme=name==="ice"?"ice":"ember";},
+  set_timer({seconds}){const s=Math.min(Math.max(+seconds||0,1),3600);setTimeout(()=>{addLog("ai",`Timer finished (${s}s).`);speak("Your timer is finished.");},s*1000);},
+  get_time(){addLog("ai","Local time: "+new Date().toLocaleTimeString());},
+  open_link({name}){if(LINKS[name])window.open(LINKS[name],"_blank","noopener");}
+};
+function run(action){if(action&&actions[action.type])actions[action.type](action.args||{});}
+
+/* Conversation */
+async function send(text){
+  if(!text||busy)return;busy=true;
+  addLog("user",text);history.push({role:"user",text});
+  setState("thinking","Processing...");
+  try{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({history})});
+    if(!r.ok)throw 0;
+    const {speech,action}=await r.json();
+    history.push({role:"assistant",text:speech});addLog("ai",speech);run(action);
+    await speak(speech);
+  }catch{setState("idle","Connection failed. Check the server and API keys.");}
+  busy=false;
+  if(listening)startRec();
+}
+
+/* Speech input */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function startRec(){
+  if(!SR){statusEl.textContent="Voice input needs Chrome, Edge, or Safari. Use the text box.";return;}
+  rec=new SR();rec.lang="en-US";rec.interimResults=true;
+  rec.onresult=e=>{const r=e.results[e.results.length-1];statusEl.textContent=r[0].transcript;if(r.isFinal){rec.onend=null;rec.stop();send(r[0].transcript.trim());}};
+  rec.onend=()=>{if(listening&&!busy)startRec();};
+  rec.onerror=e=>{if(e.error==="not-allowed"){listening=false;mic.setAttribute("aria-pressed","false");setState("idle","Microphone access denied.");}};
+  setState("listening","Listening...");rec.start();
+}
+mic.onclick=async()=>{
+  await AC.resume();speechSynthesis.cancel();
+  listening=!listening;mic.setAttribute("aria-pressed",listening);mic.textContent=listening?"Stop":"Speak";
+  if(listening)startRec();else{rec&&(rec.onend=null,rec.stop());setState("idle","Tap Speak, or type a command.");}
+};
+$("#form").onsubmit=e=>{e.preventDefault();const v=$("#text").value.trim();$("#text").value="";send(v);};
+</script>
+</body>
+</html>
